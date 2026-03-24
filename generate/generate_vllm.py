@@ -48,7 +48,7 @@ if 'gemma-2' in args.model:
 if args.lora_path is not None:
     llm = LLM(model=args.model, enable_lora=True)
 else:
-    llm = LLM(model=args.model, dtype="bfloat16", tensor_parallel_size=2,)
+    llm = LLM(model=args.model, dtype="bfloat16", tensor_parallel_size=1,)
 tokenizer = llm.get_tokenizer()
 
 
@@ -65,7 +65,7 @@ elif args.data_dir == "ultrachat":
         example[0]['content'] for example in load_dataset(f'UCLA-AGI/SPIN_iter{args.iter}', split='train')['generated']
     ]
 else:
-    train_dataset= load_dataset(data_dir, split=args.split)
+    train_dataset= load_dataset('json', data_files=data_dir, split='train')
     prompts = sorted(list(set(train_dataset['prompt'])))
 
 if args.frac_size > 0:

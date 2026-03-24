@@ -9,6 +9,10 @@ by [Jongwoo Ko](https://sites.google.com/view/jongwooko)<sup>1,2</sup>, Tianyi C
 
 ---
 
+## Local HPC Snapshot
+
+This repository snapshot includes custom HPC-side scripts plus lightweight experiment metadata and evaluation outputs collected from a separate results workspace. See [research_artifacts/RESULTS_SUMMARY.md](research_artifacts/RESULTS_SUMMARY.md).
+
 ## 🚀 Updates
 - [x] (25.06.10) The official code implementation is finally out.
 - [x] (25.06.09) DistiLLM-2 has been selected for an ***oral presentation at ICML (_top 1%_)***.

@@ -1,0 +1,77 @@
+dataset:
+  eos_label_token_ids: null
+  eval_dataset: null
+  num_eval_samples: null
+  num_samples: 7473
+  prepacked: false
+  prepared_dataset_path: null
+  seed: 42
+  train_dataset:
+    disk_path: /home/rpwang/DistillKit/dataset_gsm8k/processed
+    split: null
+force_hidden_state_projection: true
+frozen_modules: null
+frozen_res: null
+functionary_packing: false
+layer_mapping:
+- - 0
+  - 0
+- - 9
+  - 16
+- - 18
+  - 32
+- - 27
+  - 48
+- - -1
+  - -1
+loss_functions:
+- function: contrastive
+  margin: null
+  missing_probability_handling: null
+  sparse_chunk_length: null
+  temperature: 0.07
+  weight: 0.2
+- function: kl
+  margin: null
+  missing_probability_handling: null
+  sparse_chunk_length: null
+  temperature: 1.0
+  weight: 1.0
+- function: cross_entropy
+  margin: null
+  missing_probability_handling: null
+  sparse_chunk_length: null
+  temperature: null
+  weight: 1.0
+model: /home/share/models/Qwen2.5-3B-Instruct
+model_auto_class: AutoModelForCausalLM
+model_kwargs: {}
+output_path: /home/rpwang/DistiLLM-2/gsm8k-DistiLLM-2-32B-3B-v2
+project_name: GSM8K-DistiLLM2-3B-v2
+resize_embeddings_to_multiple_of: null
+sequence_length: 1024
+teacher:
+  kind: hf
+  kwargs:
+    bnb_4bit_quant_type: nf4
+    load_in_4bit: true
+  path: /home/share/models/Qwen2.5-32B
+  top_k: null
+training_args:
+  bf16: true
+  dataloader_num_workers: 0
+  gradient_accumulation_steps: 16
+  gradient_checkpointing: true
+  learning_rate: 5.0e-06
+  logging_steps: 5
+  num_train_epochs: 3
+  optim: paged_adamw_32bit
+  overwrite_output_dir: true
+  per_device_train_batch_size: 2
+  report_to: wandb
+  resume_from_checkpoint: false
+  run_name: GSM8K-3B-v2-Run
+  save_steps: 200
+  warmup_ratio: 0.03
+trust_remote_code: false
+use_flash_attention: false

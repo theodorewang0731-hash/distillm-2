@@ -1,0 +1,5 @@
+
+📊 GSM8K (Cache Test) Result (N=50):
+   🔹 SFT Baseline Accuracy: 48.00%
+   🔸 DistiLLM-2 Accuracy:   46.00%
+   ⚠️ Distill loses by -2.00% (Potential Overfitting)

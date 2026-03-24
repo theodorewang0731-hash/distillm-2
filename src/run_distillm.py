@@ -128,7 +128,7 @@ def main():
     )
 
     # Replace column names with what TRL needs, text_chosen -> chosen and text_rejected -> rejected
-    for split in ["train", "test"]:
+    for split in raw_datasets:
         raw_datasets[split] = raw_datasets[split].rename_columns(
             {"text_prompt": "prompt", "text_chosen": "chosen", "text_rejected": "rejected"}
         )
@@ -195,7 +195,7 @@ def main():
         args=training_args,
         beta=training_args.beta,
         train_dataset=raw_datasets["train"],
-        eval_dataset=raw_datasets["test"],
+        eval_dataset=raw_datasets.get("test"),
         tokenizer=tokenizer,
         max_length=training_args.max_length,
         max_prompt_length=training_args.max_prompt_length,
