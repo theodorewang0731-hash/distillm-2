@@ -1,0 +1,63 @@
+# Pure Mercator baseline: reduced Procrustes KD on Ministral-3-14B-Reasoning-2512 -> Ministral-3-3B-Reasoning-2512
+mode: "reduced_procrustes_kd"
+teacher_model_name: "/home/share/models/Ministral-3-14B-Reasoning-2512"
+student_model_name: "/home/share/models/Ministral-3-3B-Reasoning-2512"
+trust_remote_code: true
+
+student_anchor_blocks: [3, 9, 15, 21]
+pole_eps: 0.05
+c_phi: 1.0
+local_window: 4
+secant_clip: 5.0
+feature_norm: "none"
+semiorth_retraction: "qr"
+procrustes_detach_rotation: true
+procrustes_compute_dtype: "fp32"
+
+lambda_task: 1.0
+lambda_linear: 1.0
+lambda_semiorth: 1.0
+lambda_proc: 1.0
+lambda_y: 1.0
+lambda_angle: 0.5
+lambda_slope: 0.25
+enable_y_loss: true
+enable_angle_loss: true
+enable_slope_loss: true
+
+dtype_forward: "bfloat16"
+dtype_chart: "fp32"
+device: "cuda"
+seed: 42
+
+train_data_path: null
+dataset_name: null
+dataset_config_name: null
+train_dataset_main: "data/processed/openthoughts_114k"
+train_dataset_math_aug: "data/processed/openmath_reasoning_subset"
+eval_datasets:
+  math500: "data/processed/eval/math_500_test.jsonl"
+  gpqa: "data/processed/eval/gpqa_eval.jsonl"
+main_ratio: 1.0
+math_aug_ratio: 0.2
+train_split: "train"
+text_field: "text"
+prompt_field: "prompt"
+target_field: "response"
+max_seq_len: 512
+train_batch_size: 1
+num_workers: 0
+shuffle: true
+learning_rate: 5.0e-5
+weight_decay: 0.0
+num_epochs: 1
+max_steps: 10
+gradient_accumulation_steps: 1
+max_grad_norm: 1.0
+log_every: 1
+debug_every: 1
+save_every: 0
+
+output_dir: "outputs/procrustes-ministral3-14b-to-3b"
+debug_dir: "outputs/procrustes-ministral3-14b-to-3b/debug"
+save_debug_tensors: true

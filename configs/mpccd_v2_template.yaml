@@ -1,0 +1,33 @@
+# Mercator V2 (MPCCD) template
+# Local design scaffold only. This file documents the intended plugin split for the second Mercator version.
+
+method_family: "mpccd"
+plugin_stage: "v2"
+
+enabled_projection_plugins:
+  - "mercator_main"
+  - "equal_area_compensation"
+  - "band_mass_conservation"
+  - "equidistant_radial"
+
+# Shared geometry inherited from Mercator v5
+student_anchor_blocks: [2, 5, 8, 11]
+pole_eps: 0.05
+c_phi: 1.0
+local_window: 4
+secant_clip: 5.0
+
+# Mercator V2 / MPCCD-specific compensation defaults
+equal_area_num_bands: 9
+equal_area_band_sigma: 0.125
+
+lambda_y: 1.0
+lambda_a: 0.5
+lambda_s: 0.25
+beta_1: 0.10
+beta_2: 0.05
+beta_3: 0.05
+
+# Important:
+# V1 results should continue to use the current Mercator v5 configs.
+# This template is only the intended second-version activation profile for Mercator.

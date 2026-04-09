@@ -42,19 +42,36 @@ from transformers.models.auto.modeling_auto import MODEL_FOR_VISION_2_SEQ_MAPPIN
 from transformers.trainer_callback import TrainerCallback
 from transformers.trainer_utils import EvalLoopOutput
 
-from trl.import_utils import is_peft_available, is_wandb_available
+try:
+    from trl.import_utils import is_peft_available, is_wandb_available
+except ImportError:
+    from transformers.integrations import is_wandb_available
+    from transformers.utils.import_utils import is_peft_available
+
 from trl.models import PreTrainedModelWrapper, create_reference_model
 from trl.trainer.dpo_config import DPOConfig, FDivergenceConstants, FDivergenceType
 from trl.trainer.utils import (
     DPODataCollatorWithPadding,
     RunningMoments,
-    SyncRefModelCallback,
     cap_exp,
     disable_dropout_in_model,
     pad_to_length,
     peft_module_casting_to_bf16,
-    trl_sanitze_kwargs_for_tagging,
 )
+try:
+    from trl.trainer.utils import SyncRefModelCallback
+except ImportError:
+    class SyncRefModelCallback(TrainerCallback):
+        def __init__(self, *args, **kwargs):
+            super().__init__()
+
+try:
+    from trl.trainer.utils import trl_sanitze_kwargs_for_tagging
+except ImportError:
+    def trl_sanitze_kwargs_for_tagging(model, tag_names, kwargs):
+        return kwargs
+
+from map_projection import MapProjectionAligner, MapProjectionConfig
 
 if is_peft_available():
     from peft import PeftModel, get_peft_model, prepare_model_for_kbit_training
@@ -166,7 +183,32 @@ class DistiLLMTrainer(Trainer):
         ref_adapter_name: Optional[str] = None,
         reference_free: bool = False,
         force_use_ref_model: bool = False,
+        map_projection_config: Optional[MapProjectionConfig] = None,
     ):
+        legacy_arg_defaults = {
+            "model_init_kwargs": None,
+            "ref_model_init_kwargs": None,
+            "force_use_ref_model": False,
+            "generate_during_eval": False,
+            "is_encoder_decoder": None,
+            "model_adapter_name": None,
+            "ref_adapter_name": None,
+            "reference_free": False,
+            "precompute_ref_log_probs": False,
+            "max_length": None,
+            "max_prompt_length": None,
+            "max_target_length": None,
+            "label_pad_token_id": -100,
+            "padding_value": None,
+            "truncation_mode": "keep_end",
+            "dataset_num_proc": None,
+            "sync_ref_model": False,
+            "disable_dropout": True,
+        }
+        for arg_name, default_value in legacy_arg_defaults.items():
+            if not hasattr(args, arg_name):
+                setattr(args, arg_name, default_value)
+
         if model_init_kwargs is not None:
             warnings.warn(
                 "You passed `model_init_kwargs` to the DPOTrainer, the value you passed will override the one in the `DPOConfig`."
@@ -383,6 +425,19 @@ class DistiLLMTrainer(Trainer):
             self.ref_model = None
         else:
             self.ref_model = create_reference_model(model)
+
+        self.map_projection_config = map_projection_config
+        self.map_projection_weight = 0.0
+        if self.map_projection_config is not None and self.map_projection_config.enabled:
+            model.config.output_hidden_states = True
+            if self.ref_model is not None:
+                self.ref_model.config.output_hidden_states = True
+
+            self.map_aligner = MapProjectionAligner(self.map_projection_config)
+            model.map_projection_aligner = self.map_aligner
+            self.map_projection_weight = self.map_projection_config.weight
+        else:
+            self.map_aligner = None
 
         if tokenizer is None:
             raise ValueError("tokenizer must be specified to tokenize a DPO dataset.")
@@ -940,29 +995,17 @@ class DistiLLMTrainer(Trainer):
             if self.ref_adapter_name:
                 self.model.set_adapter(self.model_adapter_name or "default")
 
-    def compute_reference_log_probs(self, padded_batch: Dict) -> Dict:
+    def compute_reference_log_probs(
+        self, padded_batch: Dict
+    ) -> Tuple[torch.FloatTensor, torch.FloatTensor]:
         """Computes log probabilities of the reference model for a single padded batch of a DPO specific dataset."""
         compte_ref_context_manager = torch.cuda.amp.autocast if self._peft_has_been_casted_to_bf16 else nullcontext
 
         # compute reference logps
         with torch.no_grad(), compte_ref_context_manager():
-            if self.ref_model is None:
-                with self.null_ref_context():
-                    (
-                        reference_chosen_logps,
-                        reference_rejected_logps,
-                        _,
-                        _,
-                        _,
-                    ) = self.concatenated_forward(self.model, padded_batch)
-            else:
-                (
-                    reference_chosen_logps,
-                    reference_rejected_logps,
-                    _,
-                    _,
-                    _,
-                ) = self.concatenated_forward(self.ref_model, padded_batch)
+            reference_model = self.ref_model if self.ref_model is not None else self.model
+            reference_forward = self.concatenated_forward(reference_model, self.ref_model, padded_batch)
+            reference_chosen_logps, reference_rejected_logps, *_ = reference_forward
 
         return reference_chosen_logps, reference_rejected_logps
 
@@ -1242,8 +1285,12 @@ class DistiLLMTrainer(Trainer):
         return result
 
     def concatenated_forward(
-        self, model: nn.Module, ref_model: nn.Module, batch: Dict[str, Union[List, torch.LongTensor]]
-    ) -> Tuple[torch.FloatTensor, torch.FloatTensor, torch.FloatTensor, torch.FloatTensor, torch.FloatTensor]:
+        self,
+        model: nn.Module,
+        ref_model: Optional[nn.Module],
+        batch: Dict[str, Union[List, torch.LongTensor]],
+        return_hidden_states: bool = False,
+    ) -> Tuple[torch.FloatTensor, ...]:
         """Run the given model on the given batch of inputs, concatenating the chosen and rejected inputs together.
 
         We do this to avoid doing two forward passes, because it's faster for FSDP.
@@ -1267,25 +1314,33 @@ class DistiLLMTrainer(Trainer):
         if self.is_vision_model:
             model_kwargs["pixel_values"] = concatenated_batch["pixel_values"]
         
-        all_logits = model(
+        policy_outputs = model(
             concatenated_batch["concatenated_input_ids"],
             attention_mask=concatenated_batch["concatenated_attention_mask"],
             use_cache=False,
+            output_hidden_states=return_hidden_states,
             **model_kwargs,
-        ).logits
+        )
+        all_logits = policy_outputs.logits
+        student_hidden_states = policy_outputs.hidden_states if return_hidden_states else None
 
         if all_logits.shape[:2] != concatenated_batch["concatenated_labels"].shape[:2]:
             # for llava, the model returns logits for the entire sequence, including the image tokens (placed before the text tokens)
             seq_len = concatenated_batch["concatenated_labels"].shape[1]
             all_logits = all_logits[:, -seq_len:]
 
-        with torch.no_grad():
-            tea_all_logits = ref_model(
+        teacher_model = ref_model if ref_model is not None else model
+        teacher_context = self.null_ref_context() if ref_model is None else nullcontext()
+        with torch.no_grad(), teacher_context:
+            teacher_outputs = teacher_model(
                 concatenated_batch["concatenated_input_ids"],
                 attention_mask=concatenated_batch["concatenated_attention_mask"],
                 use_cache=False,
+                output_hidden_states=return_hidden_states,
                 **model_kwargs,
-            ).logits
+            )
+            tea_all_logits = teacher_outputs.logits
+            teacher_hidden_states = teacher_outputs.hidden_states if return_hidden_states else None
 
             if tea_all_logits.shape[:2] != concatenated_batch["concatenated_labels"].shape[:2]:
                 # for llava, the model returns logits for the entire sequence, including the image tokens (placed before the text tokens)
@@ -1315,7 +1370,17 @@ class DistiLLMTrainer(Trainer):
         else:
             rejected_pos_kl = tea_pos_kl[len_chosen:]
 
-        return chosen_logps, rejected_logps, tea_chosen_logps, tea_rejected_logps, chosen_pos_kl, rejected_pos_kl
+        return (
+            chosen_logps,
+            rejected_logps,
+            tea_chosen_logps,
+            tea_rejected_logps,
+            chosen_pos_kl,
+            rejected_pos_kl,
+            student_hidden_states,
+            teacher_hidden_states,
+            concatenated_batch["concatenated_attention_mask"],
+        )
 
     def get_batch_loss_metrics(
         self,
@@ -1326,25 +1391,49 @@ class DistiLLMTrainer(Trainer):
         """Compute the DPO loss and other metrics for the given batch of inputs for train or test."""
         metrics = {}
 
-        forward_output = self.concatenated_forward(model, self.ref_model, batch)
+        forward_output = self.concatenated_forward(
+            model,
+            self.ref_model,
+            batch,
+            return_hidden_states=self.map_aligner is not None,
+        )
         (
-            policy_chosen_logps, policy_rejected_logps, reference_chosen_logps, reference_rejected_logps,
-            chosen_position_kl, rejected_position_kl, *_
-        ) = forward_output[:7]
+            policy_chosen_logps,
+            policy_rejected_logps,
+            reference_chosen_logps,
+            reference_rejected_logps,
+            chosen_position_kl,
+            rejected_position_kl,
+            student_hidden_states,
+            teacher_hidden_states,
+            attention_mask,
+        ) = forward_output
 
-        losses = self.kd_loss(
+        distillm_losses = self.kd_loss(
             policy_chosen_logps, policy_rejected_logps,
             reference_chosen_logps, reference_rejected_logps,
             chosen_position_kl, rejected_position_kl
         )
+        distillm_loss = distillm_losses.mean()
+        map_loss = distillm_loss.new_zeros(())
+        if self.map_aligner is not None:
+            if student_hidden_states is None or teacher_hidden_states is None:
+                raise ValueError("Map projection is enabled but hidden states were not returned by concatenated_forward.")
+            map_loss = self.map_aligner(student_hidden_states, teacher_hidden_states, attention_mask)
+        total_loss = distillm_loss + self.map_projection_weight * map_loss
 
         prefix = "eval_" if train_eval == "eval" else ""
+        metrics[f"{prefix}distillm_loss"] = distillm_loss.detach().cpu()
+        metrics[f"{prefix}map_loss"] = map_loss.detach().cpu()
+        metrics[f"{prefix}total_loss"] = total_loss.detach().cpu()
+        metrics[f"{prefix}logits/chosen"] = policy_chosen_logps.detach().mean().cpu()
+        metrics[f"{prefix}logits/rejected"] = policy_rejected_logps.detach().mean().cpu()
         metrics[f"{prefix}logqs/rejected"] = policy_rejected_logps.detach().mean().cpu()
         metrics[f"{prefix}logqs/chosen"] = policy_chosen_logps.detach().mean().cpu()
         metrics[f"{prefix}logqs_logps/rejected"] = (policy_rejected_logps.exp() - reference_rejected_logps.exp()).detach().mean().cpu()
         metrics[f"{prefix}logps_logqs/chosen"] = (reference_chosen_logps.exp() - policy_chosen_logps.exp()).detach().mean().cpu()
 
-        return losses.mean(), metrics
+        return total_loss, metrics
 
     def compute_loss(
         self,
@@ -1525,11 +1614,12 @@ class DistiLLMTrainer(Trainer):
         # Add averaged stored metrics to logs
         for key, metrics in self._stored_metrics[train_eval].items():
             logs[key] = torch.tensor(metrics).mean().item()
-        if self.update_alpha:
-            if self.logp_logq is None:
-                self.logp_logq = self._stored_metrics['logps_logqs/chosen']
-            if self.logq_logp is None:
-                self.logq_logp = self._stored_metrics['logqs_logps/rejected']
+        if self.update_alpha and train_eval == "train":
+            train_metrics = self._stored_metrics["train"]
+            if self.logp_logq is None and train_metrics["logps_logqs/chosen"]:
+                self.logp_logq = torch.tensor(train_metrics["logps_logqs/chosen"]).mean().item()
+            if self.logq_logp is None and train_metrics["logqs_logps/rejected"]:
+                self.logq_logp = torch.tensor(train_metrics["logqs_logps/rejected"]).mean().item()
         del self._stored_metrics[train_eval]
         return super().log(logs)
 

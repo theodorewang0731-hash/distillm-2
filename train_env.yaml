@@ -1,0 +1,35 @@
+name: distillm2_mainline
+channels:
+  - pytorch
+  - nvidia
+  - defaults
+dependencies:
+  - python=3.10.19
+  - pip
+  - pytorch=2.4.0
+  - pytorch-cuda=12.1
+  - sentencepiece=0.2.1
+  - pip:
+      - transformers==5.5.0
+      - tokenizers==0.22.2
+      - huggingface-hub==1.9.2
+      - datasets==2.18.0
+      - accelerate==0.29.2
+      - evaluate==0.4.0
+      - pyarrow==23.0.1
+      - pyarrow-hotfix==0.7
+      - pandas==2.3.3
+      - dill==0.3.8
+      - multiprocess==0.70.19
+      - xxhash==3.6.0
+      - requests==2.33.1
+      - urllib3==2.6.3
+      - charset-normalizer==3.4.4
+      - certifi==2026.2.25
+      - idna==3.11
+      - pytz==2026.1.post1
+      - python-dateutil==2.9.0.post0
+      - responses==0.18.0
+# Optional formal-training addons after smoke validation:
+#   - bitsandbytes>=0.43.0
+#   - deepspeed==0.15.0

@@ -278,3 +278,23 @@ class DPOConfig(trl.DPOConfig):
     )
     optim: Optional[str] = field(default="rmsprop")
     remove_unused_columns: bool = field(default=False)
+    use_map_projection: bool = field(
+        default=False,
+        metadata={"help": ("Whether to enable token-level map projection alignment.")},
+    )
+    map_projection_type: str = field(
+        default="bottleneck",
+        metadata={"help": ("Projection type used for the student-to-teacher hidden projector.")},
+    )
+    map_projection_weight: float = field(
+        default=0.0,
+        metadata={"help": ("Weight applied to the auxiliary map projection loss.")},
+    )
+    map_layer_pairs: List[str] = field(
+        default_factory=list,
+        metadata={"help": ("Sparse layer mapping pairs written as student->teacher.")},
+    )
+    map_use_cosine: bool = field(
+        default=False,
+        metadata={"help": ("Whether to use cosine loss instead of MSE for map projection.")},
+    )

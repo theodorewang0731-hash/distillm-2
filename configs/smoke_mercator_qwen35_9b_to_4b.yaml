@@ -1,0 +1,60 @@
+# Qwen3.5 mainline smoke config: Mercator
+mode: "mercator"
+teacher_model_name: "/home/share/models/Qwen3.5-9B"
+student_model_name: "/home/share/models/Qwen3.5-4B"
+trust_remote_code: true
+
+student_anchor_blocks: [4, 12, 20, 28]
+pole_eps: 0.05
+c_phi: 1.0
+local_window: 2
+secant_clip: 5.0
+feature_norm: "none"
+semiorth_retraction: "qr"
+procrustes_detach_rotation: true
+procrustes_compute_dtype: "fp32"
+
+lambda_task: 1.0
+lambda_linear: 1.0
+lambda_semiorth: 1.0
+lambda_proc: 1.0
+lambda_y: 1.0
+lambda_angle: 0.5
+lambda_slope: 0.25
+enable_y_loss: true
+enable_angle_loss: true
+enable_slope_loss: true
+
+dtype_forward: "bfloat16"
+dtype_chart: "fp32"
+device: "cuda"
+seed: 42
+
+train_dataset_main: null
+train_dataset_math_aug: null
+eval_datasets: {}
+demo_texts:
+  - "Solve the problem step by step. If a train travels 60 km in 1.5 hours, what is its average speed in km/h?"
+main_ratio: 1.0
+math_aug_ratio: 0.0
+train_split: "train"
+text_field: "text"
+prompt_field: "prompt"
+target_field: "response"
+max_seq_len: 64
+train_batch_size: 1
+num_workers: 0
+shuffle: false
+learning_rate: 5.0e-5
+weight_decay: 0.0
+num_epochs: 1
+max_steps: 1
+gradient_accumulation_steps: 1
+max_grad_norm: 1.0
+log_every: 1
+debug_every: 1
+save_every: 0
+
+output_dir: "outputs/smoke-mercator-qwen35-9b-to-4b"
+debug_dir: "outputs/smoke-mercator-qwen35-9b-to-4b/debug"
+save_debug_tensors: false

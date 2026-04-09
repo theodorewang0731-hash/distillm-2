@@ -20,7 +20,7 @@ import os
 
 import torch
 import transformers
-from transformers import AutoModelForCausalLM, set_seed
+from transformers import AutoConfig, AutoModelForCausalLM, set_seed
 from datasets import load_dataset, DatasetDict
 
 from alignment import (
@@ -40,8 +40,19 @@ from alignment import (
 )
 from peft import PeftConfig, PeftModel
 from distillm_trainer import DistiLLMTrainer
+from map_projection import MapProjectionConfig
 
 logger = logging.getLogger(__name__)
+
+
+def _resolve_hidden_size(model_or_config) -> int:
+    config = model_or_config.config if hasattr(model_or_config, "config") else model_or_config
+    hidden_size = getattr(config, "hidden_size", None)
+    if hidden_size is None and hasattr(config, "text_config"):
+        hidden_size = getattr(config.text_config, "hidden_size", None)
+    if hidden_size is None:
+        raise ValueError(f"Could not resolve hidden_size from config type {type(config)}")
+    return hidden_size
 
 
 def main():
@@ -153,6 +164,8 @@ def main():
         device_map=get_kbit_device_map() if quantization_config is not None else None,
         quantization_config=quantization_config,
     )
+    if training_args.use_map_projection:
+        model_kwargs["output_hidden_states"] = True
 
     model = model_args.model_name_or_path
     if is_adapter_model(model, model_args.model_revision) is True:
@@ -167,6 +180,8 @@ def main():
             device_map=get_kbit_device_map() if quantization_config is not None else None,
             quantization_config=quantization_config,
         )
+        if training_args.use_map_projection:
+            model_kwargs["output_hidden_states"] = True
         base_model = AutoModelForCausalLM.from_pretrained(
             peft_config.base_model_name_or_path,
             **model_kwargs,
@@ -183,6 +198,39 @@ def main():
     else:
         ref_model = model_args.ref_model_name_or_path
     ref_model_kwargs = model_kwargs
+
+    map_projection_config = None
+    if training_args.use_map_projection:
+        if not isinstance(model, str):
+            model.config.output_hidden_states = True
+        if ref_model_kwargs is not None:
+            ref_model_kwargs["output_hidden_states"] = True
+        if not isinstance(ref_model, str) and hasattr(ref_model, "config"):
+            ref_model.config.output_hidden_states = True
+
+        student_config = (
+            model
+            if not isinstance(model, str)
+            else AutoConfig.from_pretrained(
+                model_args.model_name_or_path,
+                revision=model_args.model_revision,
+                trust_remote_code=model_args.trust_remote_code,
+            )
+        )
+        teacher_config = (
+            ref_model
+            if not isinstance(ref_model, str)
+            else AutoConfig.from_pretrained(
+                model_args.ref_model_name_or_path or model_args.model_name_or_path,
+                revision=model_args.model_revision,
+                trust_remote_code=model_args.trust_remote_code,
+            )
+        )
+        map_projection_config = MapProjectionConfig.from_training_args(
+            training_args,
+            hidden_size_student=_resolve_hidden_size(student_config),
+            hidden_size_teacher=_resolve_hidden_size(teacher_config),
+        )
 
     #########################
     # Instantiate DPO trainer
@@ -201,6 +249,7 @@ def main():
         max_prompt_length=training_args.max_prompt_length,
         peft_config=get_peft_config(model_args),
         loss_type=training_args.loss_type,
+        map_projection_config=map_projection_config,
         force_use_ref_model=True,
     )
 

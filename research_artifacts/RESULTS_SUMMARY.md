@@ -1,5 +1,7 @@
 # HPC Results Summary
 
+These configs are archival experiment records, not the active development pipeline.
+
 This repository snapshot was synced from `/home/rpwang/distillm-2` on the HPC cluster, and then augmented with lightweight experiment metadata from `/home/rpwang/DistiLLM-2` and related GSM8K result directories.
 
 ## What Is Included Here
